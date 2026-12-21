@@ -1,0 +1,4 @@
+module SkyproPanel {
+    header "panel.h"
+    export *
+}

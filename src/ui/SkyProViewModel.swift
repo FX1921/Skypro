@@ -61,7 +61,10 @@ final class SkyProViewModel: ObservableObject {
 
     func start() {
         installTestLabObservers()
+        #if !RUST_PANEL
+        // The opt-in panel already checks the badge in the forced refresh below.
         syncTestLabRunningState()
+        #endif
         refreshNow(forceNotify: true)
         reschedulePollTimerIfNeeded()
         scheduleAutoUpdateCheckIfNeeded()
@@ -188,7 +191,10 @@ final class SkyProViewModel: ObservableObject {
         if vhidInputEnabled       != nextInput    { vhidInputEnabled       = nextInput;    chromeChanged = true }
         if humanizeMouseEnabled   != nextHumanize { humanizeMouseEnabled   = nextHumanize; chromeChanged = true }
         if protectedWindows       != nextProt     { protectedWindows       = nextProt }
-        syncTestLabRunningState()
+        if PanelPresentation.shouldRefreshBadge(visible: isWindowVisible, forced: forceNotify,
+                                                observing: testerLaunchObserver != nil && testerTerminateObserver != nil) {
+            syncTestLabRunningState()
+        }
 
         if chromeChanged {
             reschedulePollTimerIfNeeded()

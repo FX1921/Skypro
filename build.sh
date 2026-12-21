@@ -47,7 +47,15 @@ for src in "${CORE_SRCS[@]}"; do
 done
 
 echo "[2/6] Compiling SwiftUI frontend & linking Skypro.app..."
-swiftc -O -whole-module-optimization -swift-version 5 \
+# Keep the default front end Swift-only. See src/ui/rust/README.md.
+UI_FLAGS=(-O -whole-module-optimization -swift-version 5)
+if [[ "${RUST_PANEL:-0}" == 1 ]]; then
+  MACOSX_DEPLOYMENT_TARGET=13.0 rustc --edition=2021 --crate-type staticlib \
+    --target aarch64-apple-darwin -O -C panic=abort -C lto=fat \
+    src/ui/rust/panel.rs -o "$OBJ_DIR/libskypro_panel.a"
+  UI_FLAGS+=(-D RUST_PANEL -I src/ui/rust -L "$OBJ_DIR" -lskypro_panel)
+fi
+swiftc "${UI_FLAGS[@]}" \
   -target arm64-apple-macos13.0 \
   -module-cache-path "$MOD_DIR" \
   -import-objc-header src/app/SkyProCoreBridge.h \
@@ -57,6 +65,7 @@ swiftc -O -whole-module-optimization -swift-version 5 \
   -framework ApplicationServices \
   -framework CoreGraphics \
   -framework IOKit \
+  src/ui/PanelPresentation.swift \
   src/ui/Localization.swift \
   src/ui/PermissionDockHelper.swift \
   src/ui/SkyProViewModel.swift \

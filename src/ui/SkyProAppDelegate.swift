@@ -476,9 +476,6 @@ final class SkyProAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
     }
 
     private func computeAnchoredFrame(forWidth w: CGFloat, height h: CGFloat) -> NSRect {
-        let edgeMargin: CGFloat = 10
-        let barGap: CGFloat = 6
-
         if let btn = statusItem?.button, let btnWin = btn.window {
             let btnRectInWin = btn.convert(btn.bounds, to: nil)
             let btnScreen = btnWin.convertToScreen(btnRectInWin)
@@ -489,39 +486,15 @@ final class SkyProAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
             let vf = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1496, height: 940)
             let fullFrame = screen?.frame ?? vf
 
-            // Guard against uninitialized (0, 0) status-item frame before macOS finishes menu bar layout
-            let inMenuBarBand = btnScreen.width >= 8 &&
-                                btnScreen.height >= 8 &&
-                                btnScreen.maxY >= vf.maxY - 4 &&
-                                btnScreen.minY >= vf.maxY - 64 &&
-                                btnScreen.minX >= fullFrame.minX &&
-                                btnScreen.maxX <= fullFrame.maxX + 4
-
-            if inMenuBarBand {
-                // Align cleanly under the status icon (like macOS Wi-Fi button):
-                // center under icon by default, and shift smoothly left/right if near either screen edge
-                // so the entire panel is ALWAYS 100% visible on screen.
-                var x = btnScreen.midX - w * 0.5
-                if x + w > vf.maxX - edgeMargin {
-                    x = vf.maxX - w - edgeMargin
-                }
-                if x < vf.minX + edgeMargin {
-                    x = vf.minX + edgeMargin
-                }
-                let topAnchor = min(btnScreen.minY, vf.maxY) - barGap
-                let y = max(vf.minY + edgeMargin, topAnchor - h)
-                return NSRect(x: round(x), y: round(y), width: w, height: h)
+            if let frame = PanelPresentation.anchor(button: btnScreen, visible: vf, full: fullFrame,
+                                                    width: w, height: h) {
+                return frame
             }
         }
 
         // Clean top-right menu-bar fallback before statusItem window finishes initial placement
         let vf = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1496, height: 940)
-        return NSRect(
-            x: round(vf.maxX - w - edgeMargin),
-            y: round(vf.maxY - h - barGap),
-            width: w,
-            height: h
-        )
+        return PanelPresentation.corner(visible: vf, width: w, height: h)
     }
 
     private func reanchorPanel(animate: Bool) {
