@@ -382,13 +382,25 @@ static void recordWarpFallback(CGError wrc) {
     }
 }
 
-static BOOL sdTryWarpCursorVerified(double tx, double ty, CGError *outRc) {
+static BOOL sdTryWarpCursorVerified(double tx, double ty, uint64_t epoch, CGError *outRc) {
     CGError wrc = CGWarpMouseCursorPosition(CGPointMake(tx, ty));
     CGAssociateMouseAndMouseCursorPosition(true);
     if (outRc) *outRc = wrc;
     if (wrc != kCGErrorSuccess) return NO;
+
     CGPoint after = sdReadCursorPos();
-    return (hypot(after.x - tx, after.y - ty) <= 6.0);
+    if (hypot(after.x - tx, after.y - ty) <= 6.0) return YES;
+
+    // WindowServer may apply CGWarpMouseCursorPosition asynchronously or drain a
+    // preceding VHID micro-step; allow a brief settle poll (~3ms) before declaring fallback.
+    uint64_t t0 = sdNowUsec();
+    while (sdNowUsec() - t0 < 3000ULL) {
+        if (relayEpochAborted(epoch)) return YES;
+        usleep(300);
+        after = sdReadCursorPos();
+        if (hypot(after.x - tx, after.y - ty) <= 6.0) return YES;
+    }
+    return NO;
 }
 
 static void sdWarpCursorInstant(double tx, double ty, BOOL resetClickChain, uint64_t epoch) {
@@ -418,7 +430,8 @@ static void sdWarpCursorInstant(double tx, double ty, BOOL resetClickChain, uint
         if (relayEpochAborted(epoch)) return;
     }
     CGError wrc = kCGErrorSuccess;
-    if (!sdTryWarpCursorVerified(tx, ty, &wrc)) {
+    if (!sdTryWarpCursorVerified(tx, ty, epoch, &wrc)) {
+        if (relayEpochAborted(epoch)) return;
         recordWarpFallback(wrc);
         (void)vhidConvergeCursor(tx, ty, 0, 120000ULL, epoch);
     }
@@ -457,9 +470,9 @@ static void sdRelayMoveCursor(double tx, double ty, uint64_t epoch) {
     double preX = tx - (double)stepX;
     double preY = ty - (double)stepY;
     CGError wrc = kCGErrorSuccess;
-    if (sdTryWarpCursorVerified(preX, preY, &wrc)) {
-        CGPoint afterWarp = sdReadCursorPos();
+    if (sdTryWarpCursorVerified(preX, preY, epoch, &wrc)) {
         if (relayEpochAborted(epoch)) return;
+        CGPoint afterWarp = sdReadCursorPos();
         refreshCarryF42IfActive();
         if (vhidPostPointing(0, stepX, stepY, 0, 0) == 0) {
             uint64_t t0 = sdNowUsec();
@@ -480,6 +493,7 @@ static void sdRelayMoveCursor(double tx, double ty, uint64_t epoch) {
             }
         }
     } else {
+        if (relayEpochAborted(epoch)) return;
         recordWarpFallback(wrc);
         (void)vhidConvergeCursor(tx, ty, 0, 120000ULL, epoch);
     }
@@ -529,6 +543,16 @@ static void processRelayItem(const SDRelayItem *it) {
     }
 
     if (relayItemAborted(it)) return;
+
+    // When an upstream AI agent uses an f42 tag tunnel, ensure Skypro's AnnotatedSession tap
+    // is already seated at the true tail BEFORE the VHID kernel report is emitted so the agent's
+    // fresh per-action tap observes f42 before Skypro strips it.
+    if (atomic_load_explicit(&gCarryF42, memory_order_acquire) != 0 &&
+        sdNowUsec() < atomic_load_explicit(&gCarryF42ExpireUsec, memory_order_acquire)) {
+        BOOL urgent = (it->kind == SDRelayMouseDown || it->kind == SDRelayKeyDown);
+        sdEventTapEnsureOrderBeforeRelay(urgent);
+        if (relayItemAborted(it)) return;
+    }
 
     int isKbd = (it->kind == SDRelayKeyDown || it->kind == SDRelayKeyUp || it->kind == SDRelayFlags);
     if (isKbd) {

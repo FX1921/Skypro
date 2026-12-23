@@ -60,7 +60,7 @@
 
 ## Quick Start
 
-1. Download **`Skypro-v0.0.4-macOS-arm64.zip`** from [Releases](https://github.com/tu95/Skypro/releases), unzip, and drag to `/Applications`.
+1. Download **`Skypro-v0.0.5-macOS-arm64.zip`** from [Releases](https://github.com/tu95/Skypro/releases), unzip, and drag to `/Applications`.
 2. Launch `Skypro.app`, grant **Screen Recording** & **Accessibility**, and click **Install** for the Kernel Virtual HID driver.
 3. Approve the driver in **System Settings → General → Login Items & Extensions → Driver Extensions**, then click **Test** in the panel to verify anti-screenshot and kernel HID before/after yourself.
 
@@ -114,6 +114,7 @@ Thank you to everyone who has contributed to Skypro:
 - [@Astro0701](https://github.com/Astro0701) — macOS 15+ window-capture mirroring fix, IPC/socket hardening & core state-machine stability (PR #4)
 - [@hnzqcxy](https://github.com/hnzqcxy) (Zoss) — Restored macOS system volume & brightness key response (PR #8)
 - [@yishu-ziyu](https://github.com/yishu-ziyu) (yishu) — Pass through standard macOS Input Method synthetic events to prevent stuck virtual modifiers (PR #9)
+- [@wmc837911722-del](https://github.com/wmc837911722-del) — Menu bar panel version comparison, locale caching & placement optimization ideas (Issue #13, PR #14)
 
 ---
 

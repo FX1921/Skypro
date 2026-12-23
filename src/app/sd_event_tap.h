@@ -10,5 +10,6 @@ void sdSetInputMode(int newMode);
 void sdSyncPrerequisitesState(BOOL allReady);
 BOOL sdEventTapSetMoveTunnelEnabled(BOOL enabled);
 void sdEventTapHealthCheck(void);
+void sdEventTapEnsureOrderBeforeRelay(BOOL urgent);
 
 #endif // SD_EVENT_TAP_H

@@ -60,7 +60,7 @@
 
 ## 快速使用
 
-1. 前往 [Releases](https://github.com/tu95/Skypro/releases) 下载 **`Skypro-v0.0.4-macOS-arm64.zip`**，解压后拖入 `/Applications`。
+1. 前往 [Releases](https://github.com/tu95/Skypro/releases) 下载 **`Skypro-v0.0.5-macOS-arm64.zip`**，解压后拖入 `/Applications`。
 2. 打开 `Skypro.app`，按提示授予**屏幕录制**与**辅助功能**权限，并点击「**一键安装**」内核虚拟 HID 驱动。
 3. 在「**系统设置 → 通用 → 登录项与扩展 → 驱动程序扩展**」中启用驱动扩展即自动解锁；点击面板底栏「**测试**」即可亲自对比防截屏与虚拟 HID 效果。
 
@@ -114,6 +114,7 @@ make e2e          # 32 项实机端到端测试（先在 Skypro 面板点「测�
 - [@Astro0701](https://github.com/Astro0701) — macOS 15+ 防截屏抓帧修复、IPC/Socket 权限加固与核心状态机稳定性（PR #4）
 - [@hnzqcxy](https://github.com/hnzqcxy)（Zoss）— 恢复 macOS 音量键与亮度键系统响应（PR #8）
 - [@yishu-ziyu](https://github.com/yishu-ziyu)（yishu）— 跳过标准输入法进程合成事件，避免虚拟键盘卡修饰键（PR #9）
+- [@wmc837911722-del](https://github.com/wmc837911722-del) — 菜单栏面板版本比较、系统语言缓存与几何定位性能优化方案（Issue #13, PR #14）
 
 ---
 

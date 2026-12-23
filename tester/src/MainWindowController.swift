@@ -73,6 +73,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
 
     private var lastPointerRecord: EventRecord?
     private var lastKeyRecord: EventRecord?
+    private var lastModifierRecord: EventRecord?
 
     private let timeFormatter: DateFormatter = {
         let df = DateFormatter()
@@ -811,6 +812,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
             }
         } else if t == .keyDown {
             lastKeyRecord = rec
+        } else if t == .flagsChanged {
+            lastModifierRecord = rec
         }
 
         totalEvents += 1
@@ -1019,6 +1022,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
         if let k = lastKeyRecord, now - k.timestamp < 0.8 {
             method = "键盘输入 ← \(k.sourceLabel)"
             color = k.verdict.logColor
+        } else if let m = lastModifierRecord, now - m.timestamp < 0.35, lastKeyRecord != nil {
+            method = "输入法上屏/切换(\(m.keyDesc)) ← \(m.sourceLabel)"
+            color = m.verdict.logColor
         } else if let p = lastPointerRecord, now - p.timestamp < 0.8 {
             method = "鼠标粘贴/拖拽 ← \(p.sourceLabel)"
             color = NSColor(calibratedRed: 0.98, green: 0.82, blue: 0.38, alpha: 1.0)
@@ -1332,6 +1338,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
         nonEventActions = 0
         lastPointerRecord = nil
         lastKeyRecord = nil
+        lastModifierRecord = nil
         clickPad.clearMarkers()
         logWriter.reset()
         updateStatsLabel()
