@@ -8,7 +8,6 @@
 void sdEventTapStartThread(void);
 void sdSetInputMode(int newMode);
 void sdSyncPrerequisitesState(BOOL allReady);
-void sdSyncTapEnableForMode(int mode);
 BOOL sdEventTapSetMoveTunnelEnabled(BOOL enabled);
 void sdEventTapHealthCheck(void);
 

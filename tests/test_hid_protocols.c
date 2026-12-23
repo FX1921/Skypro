@@ -7,6 +7,7 @@
 //   4) Bridge socket/endpoint are 0600 and --allow-uid rejects peers with a different uid
 //   5) Input-method sender path filter (macOS standard Input Methods directories)
 
+#include "sd_cursor_step.h"
 #include "sd_hid_keymap.h"
 #include "sd_input_filter.h"
 #include "sd_vhid_proto.h"
@@ -617,6 +618,40 @@ static void test_input_method_filter(void) {
     printf("[PASS] Test 5: Input-method path filter\n");
 }
 
+// ---------------- Test 6: Display-Safe Micro-Step Selector ----------------
+static void test_cursor_micro_step(void) {
+    CGRect mainDisp = CGRectMake(0, 0, 1440, 900);
+    int8_t sx = 0, sy = 0;
+
+    // Interior horizontal move: approach from left -> stepX = +1, preX inside bounds
+    sdChooseMicroStepInBounds(500, 400, 100, 400, mainDisp, &sx, &sy);
+    assert(sx == 1 && sy == 0);
+    assert(500 - sx >= 0 && 500 - sx < 1440);
+
+    // Interior vertical move: approach from bottom -> stepY = -1
+    sdChooseMicroStepInBounds(500, 200, 500, 700, mainDisp, &sx, &sy);
+    assert(sx == 0 && sy == -1);
+
+    // All 4 display corners (in-place probe and incoming moves): pre-position stays strictly inside bounds
+    double corners[4][2] = { {0, 0}, {1439, 0}, {0, 899}, {1439, 899} };
+    for (int i = 0; i < 4; i++) {
+        double tx = corners[i][0], ty = corners[i][1];
+        sdChooseMicroStepInBounds(tx, ty, tx, ty, mainDisp, &sx, &sy);
+        assert((sx != 0) ^ (sy != 0));
+        double px = tx - (double)sx, py = ty - (double)sy;
+        assert(px >= mainDisp.origin.x && px < mainDisp.origin.x + mainDisp.size.width);
+        assert(py >= mainDisp.origin.y && py < mainDisp.origin.y + mainDisp.size.height);
+    }
+
+    // Negative multi-monitor left edge (-1920, 0)
+    CGRect leftDisp = CGRectMake(-1920, 0, 1920, 1080);
+    sdChooseMicroStepInBounds(-1920, 0, -1920, 0, leftDisp, &sx, &sy);
+    assert(sx == -1 && sy == 0);
+    assert(-1920 - sx == -1919);
+
+    printf("[PASS] Test 6: Display-safe VHID MouseMoved micro-step selector\n");
+}
+
 int main(int argc, char **argv) {
     signal(SIGPIPE, SIG_IGN);
     const char *bridgeBin = (argc > 1) ? argv[1] : "./SkyproHIDBridge";
@@ -625,6 +660,7 @@ int main(int argc, char **argv) {
     test_randomized_bridge_socket(bridgeBin);
     test_allow_uid_rejection(bridgeBin);
     test_input_method_filter();
+    test_cursor_micro_step();
     printf("ALL SKYPRO HID PROTOCOL & RANDOMIZED SOCKET TESTS PASSED!\n");
     return 0;
 }

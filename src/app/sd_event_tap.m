@@ -82,8 +82,7 @@ static int isInputMethodPid(pid_t pid) {
 
 static inline BOOL sdTapShouldBeActive(int mode) {
     return (atomic_load_explicit(&gPrerequisitesReady, memory_order_relaxed) != 0 &&
-            (mode == SDInputModeKarabinerVHID ||
-             atomic_load_explicit(&gHumanizeMouse, memory_order_relaxed) != 0));
+            mode == SDInputModeKarabinerVHID);
 }
 
 static void syncTapEnableLocked(int mode) {
@@ -97,12 +96,6 @@ static void syncTapEnableLocked(int mode) {
         if (gTapSession)   CGEventTapEnable(gTapSession, false);
         if (gTapAnnotated) CGEventTapEnable(gTapAnnotated, false);
     }
-}
-
-void sdSyncTapEnableForMode(int mode) {
-    pthread_mutex_lock(&gTapStateLock);
-    syncTapEnableLocked(mode);
-    pthread_mutex_unlock(&gTapStateLock);
 }
 
 void sdSyncPrerequisitesState(BOOL allReady) {
@@ -297,7 +290,7 @@ static void sdNormalizePassthroughEvent(CGEventRef ev, CGEventType type) {
 
 static void sdSetCarryF42(int64_t f42) {
     atomic_store_explicit(&gCarryF42, f42, memory_order_release);
-    atomic_store_explicit(&gCarryF42ExpireUsec, sdNowUsec() + 450000ULL, memory_order_release);
+    atomic_store_explicit(&gCarryF42ExpireUsec, sdNowUsec() + SD_CARRY_F42_TTL_USEC, memory_order_release);
 }
 
 static int buildRelayItemFromCGEvent(CGEventType type, CGEventRef ev, SDRelayItem *out, BOOL isFinalTap) {
@@ -469,59 +462,9 @@ static CGEventRef tapCallbackInner(CGEventTapProxy proxy, CGEventType type, CGEv
         return event;
     }
 
-    int humanizeOnly = (mode != SDInputModeKarabinerVHID &&
-                        atomic_load_explicit(&gHumanizeMouse, memory_order_relaxed) != 0);
     if (__builtin_expect(!atomic_load_explicit(&gPrerequisitesReady, memory_order_relaxed) ||
                          !atomic_load_explicit(&gTapReady, memory_order_relaxed) ||
-                         (mode != SDInputModeKarabinerVHID && !humanizeOnly), 0)) {
-        return event;
-    }
-
-    // Standalone experimental Humanized Cursor mode (when Kernel Virtual HID switch is OFF):
-    // touch ONLY synthetic pointer events (f41 != 0); leave keyboard, scroll & physical input untouched.
-    if (__builtin_expect(humanizeOnly, 0)) {
-        if (!isMouseButtonOrMoveType(type)) {
-            *outCleanFastPath = 1;
-            return event;
-        }
-        int64_t f41h = CGEventGetIntegerValueField(event, 41);
-        if (f41h == 0) {
-            if (tapId == 1) {
-                int64_t f87h = CGEventGetIntegerValueField(event, 87);
-                if (f87h != 0) {
-                    sdRelayRecordRealCursor(CGEventGetLocation(event));
-                    uint32_t actBtns = atomic_load_explicit(&gActiveVHIDButtons, memory_order_relaxed);
-                    if (__builtin_expect(actBtns != 0, 0)) {
-                        int64_t vhidMouse = atomic_load_explicit(&gVHIDMouseDevID, memory_order_relaxed);
-                        // Require known vhidMouse != 0 so an unlearned/stale ID never self-aborts VHID clicks.
-                        if (vhidMouse != 0 && f87h != vhidMouse &&
-                            (type == kCGEventLeftMouseDown || type == kCGEventLeftMouseUp ||
-                             type == kCGEventRightMouseDown || type == kCGEventRightMouseUp ||
-                             type == kCGEventOtherMouseDown || type == kCGEventOtherMouseUp)) {
-                            sdRelayEnqueueResetAll();
-                        }
-                    }
-                }
-            }
-            *outCleanFastPath = 1;
-            return event;
-        }
-        if (!atomic_load_explicit(&gVHIDMouseReady, memory_order_relaxed)) {
-            resetHeldVHIDIfOffline(type);
-            *outCleanFastPath = 1;
-            return event;
-        }
-        if (__builtin_expect(f41h > 0 && isInputMethodPid((pid_t)f41h), 0)) {
-            *outCleanFastPath = 1;
-            return event;
-        }
-        sdRelayNotifySyntheticMouseWarp();
-        SDRelayItem hItem;
-        if (buildRelayItemFromCGEvent(type, event, &hItem, YES) == 1) {
-            sdRelayEnqueue(&hItem);
-            return NULL;
-        }
-        *outCleanFastPath = 1;
+                         mode != SDInputModeKarabinerVHID, 0)) {
         return event;
     }
 
@@ -539,16 +482,11 @@ static CGEventRef tapCallbackInner(CGEventTapProxy proxy, CGEventType type, CGEv
                 if (__builtin_expect(!atomic_load_explicit(&gLearnedMouseOk, memory_order_relaxed), 0)) {
                     sdLearnHardwareDevID(type, f87);
                 }
-                if (__builtin_expect(tapId == 1 &&
-                                     atomic_load_explicit(&gHumanizeMouse, memory_order_relaxed) != 0, 0)) {
-                    sdRelayRecordRealCursor(CGEventGetLocation(event));
-                }
                 int64_t carry = atomic_load_explicit(&gCarryF42, memory_order_acquire);
                 if (__builtin_expect(carry != 0, 0)) {
                     if (tapId == 1 || tapId == 2) {
-                        int64_t vhidMouse = atomic_load_explicit(&gVHIDMouseDevID, memory_order_relaxed);
-                        uint64_t expire   = atomic_load_explicit(&gCarryF42ExpireUsec, memory_order_acquire);
-                        if (vhidMouse != 0 && f87 == vhidMouse && sdNowUsec() < expire) {
+                        uint64_t expire = atomic_load_explicit(&gCarryF42ExpireUsec, memory_order_acquire);
+                        if (sdVHIDMatchesMouseDevID(f87) && sdNowUsec() < expire) {
                             sdSetF42(event, carry);
                         }
                     }
@@ -574,11 +512,6 @@ static CGEventRef tapCallbackInner(CGEventTapProxy proxy, CGEventType type, CGEv
             if (__builtin_expect(!atomic_load_explicit(&gLearnedBothOk, memory_order_relaxed), 0)) {
                 sdLearnHardwareDevID(type, f87);
             }
-            if (__builtin_expect(tapId == 1 &&
-                                 atomic_load_explicit(&gHumanizeMouse, memory_order_relaxed) != 0 &&
-                                 isMouseButtonOrMoveType(type), 0)) {
-                sdRelayRecordRealCursor(CGEventGetLocation(event));
-            }
             uint32_t actBtns = atomic_load_explicit(&gActiveVHIDButtons, memory_order_relaxed);
             int      actKbd  = atomic_load_explicit(&gActiveVHIDKbdHeld, memory_order_relaxed);
             int64_t  carry   = atomic_load_explicit(&gCarryF42, memory_order_acquire);
@@ -586,11 +519,9 @@ static CGEventRef tapCallbackInner(CGEventTapProxy proxy, CGEventType type, CGEv
                 uint64_t expire = atomic_load_explicit(&gCarryF42ExpireUsec, memory_order_acquire);
                 uint64_t now = (carry != 0) ? sdNowUsec() : 0;
                 BOOL isKbdEv = isKeyboardEventType(type);
-                int64_t vhidKbd   = atomic_load_explicit(&gVHIDKbdDevID, memory_order_relaxed);
-                int64_t vhidMouse = atomic_load_explicit(&gVHIDMouseDevID, memory_order_relaxed);
                 BOOL isVHIDOrigin = isKbdEv
-                    ? (vhidKbd != 0 && f87 == vhidKbd)
-                    : (vhidMouse != 0 && f87 == vhidMouse);
+                    ? (sdVHIDMatchesKbdDevID(f87) != 0)
+                    : (sdVHIDMatchesMouseDevID(f87) != 0);
 
                 if ((tapId == 1 || tapId == 2) && isVHIDOrigin && carry != 0 && now < expire) {
                     sdSetF42(event, carry);
@@ -599,12 +530,12 @@ static CGEventRef tapCallbackInner(CGEventTapProxy proxy, CGEventType type, CGEv
                 // Human physical input takeover immediately resets virtual HID state (tapId==1 only,
                 // and require known VHID device IDs so an unlearned/stale ID never self-aborts VHID).
                 if (tapId == 1 && !isVHIDOrigin && (actBtns != 0 || actKbd != 0)) {
-                    if (!isKbdEv && vhidMouse != 0 && actBtns != 0 &&
+                    if (!isKbdEv && sdVHIDHasMouseDevID() && actBtns != 0 &&
                         (type == kCGEventLeftMouseDown || type == kCGEventLeftMouseUp ||
                          type == kCGEventRightMouseDown || type == kCGEventRightMouseUp ||
                          type == kCGEventOtherMouseDown || type == kCGEventOtherMouseUp)) {
                         sdRelayEnqueueResetAll();
-                    } else if (type == kCGEventKeyDown && vhidKbd != 0) {
+                    } else if (type == kCGEventKeyDown && sdVHIDHasKbdDevID()) {
                         uint16_t kc = (uint16_t)CGEventGetIntegerValueField(event, kCGKeyboardEventKeycode);
                         if (kc == 53) {
                             sdRelayEnqueueResetAll();
@@ -616,13 +547,36 @@ static CGEventRef tapCallbackInner(CGEventTapProxy proxy, CGEventType type, CGEv
             return event;
         }
 
-        // f42 tunnel exit: preserve through HID/Session, strip cleanly at AnnotatedSession tail
+        // Future macOS resilience: if a genuine VHID kernel event ever arrives with f45 != 1,
+        // normalize f45=1 and preserve the f42 tunnel instead of dropping f42 before Session taps.
         int64_t carry = atomic_load_explicit(&gCarryF42, memory_order_acquire);
-        if (carry != 0 && f42 == carry && f87 != 0 && f45 == 1) {
-            if (tapId != 3) return event;
-            sdClearOnlyF42(event);
-            *outCleanFastPath = 1;
-            return event;
+        if (f87 != 0 && f42 == 0 && f45 != 1) {
+            BOOL isVHIDDev = isKeyboardEventType(type)
+                ? (sdVHIDMatchesKbdDevID(f87) != 0)
+                : (sdVHIDMatchesMouseDevID(f87) != 0);
+            if (isVHIDDev) {
+                CGEventSetIntegerValueField(event, 45, 1);
+                if ((tapId == 1 || tapId == 2) && carry != 0 &&
+                    sdNowUsec() < atomic_load_explicit(&gCarryF42ExpireUsec, memory_order_acquire)) {
+                    sdSetF42(event, carry);
+                }
+                *outCleanFastPath = 1;
+                return event;
+            }
+        }
+
+        // f42 tunnel exit: preserve through HID/Session, strip cleanly at AnnotatedSession tail
+        if (f87 != 0 && f42 != 0 && f45 == 1) {
+            BOOL matchesCarry = (carry != 0 && f42 == carry);
+            BOOL isVHIDDev = isKeyboardEventType(type)
+                ? (sdVHIDMatchesKbdDevID(f87) != 0)
+                : (sdVHIDMatchesMouseDevID(f87) != 0);
+            if (matchesCarry || isVHIDDev) {
+                if (tapId != 3) return event;
+                sdClearOnlyF42(event);
+                *outCleanFastPath = 1;
+                return event;
+            }
         }
 
         // Pre-spoofed f41==0 with missing f87: relay via Kernel Virtual HID (no Mode 1 fallback if offline)
@@ -645,7 +599,6 @@ static CGEventRef tapCallbackInner(CGEventTapProxy proxy, CGEventType type, CGEv
                 return event;
             }
             if (!skipRelayForBgPid) {
-                if (isMouseButtonOrMoveType(type)) sdRelayNotifySyntheticMouseWarp();
                 SDRelayItem item;
                 BOOL isFinal = !shouldDeferNormalization(tapId, type, hasAnn);
                 int brc = buildRelayItemFromCGEvent(type, event, &item, isFinal);
@@ -705,7 +658,6 @@ static CGEventRef tapCallbackInner(CGEventTapProxy proxy, CGEventType type, CGEv
         }
     }
 
-    if (isMouseButtonOrMoveType(type)) sdRelayNotifySyntheticMouseWarp();
     SDRelayItem item;
     BOOL isFinal = !shouldDeferNormalization(tapId, type, hasAnn);
     int buildRc = buildRelayItemFromCGEvent(type, event, &item, isFinal);

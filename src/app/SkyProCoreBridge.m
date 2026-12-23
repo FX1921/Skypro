@@ -96,7 +96,6 @@ void sdCorePollSnapshot(SkyProStatusSnapshot *outSnap) {
 
     outSnap->mirrorEnabled          = atomic_load(&gMirrorEnabled);
     outSnap->vhidInputEnabled       = (atomic_load(&gInputMode) == SDInputModeKarabinerVHID) ? 1 : 0;
-    outSnap->humanizeMouseEnabled   = atomic_load(&gHumanizeMouse);
     outSnap->tapReady               = atomic_load(&gTapReady);
     outSnap->mirrorWindows          = atomic_load(&gMirrorWindows);
     outSnap->protectedWindows       = sdMirrorTrackedProtectedCount();
@@ -127,21 +126,6 @@ void sdCoreSetMirrorEnabled(bool enabled) {
 void sdCoreSetVHIDInputEnabled(bool enabled) {
     if (sdForceLockIsActive() || !atomic_load(&gPrerequisitesReady)) return;
     sdSetInputMode(enabled ? SDInputModeKarabinerVHID : SDInputModeOff);
-}
-
-void sdCoreSetHumanizeMouseEnabled(bool enabled) {
-    if (sdForceLockIsActive() || !atomic_load(&gPrerequisitesReady)) return;
-    int on = enabled ? 1 : 0;
-    if (on) {
-        sdRelaySeedRealCursorFromOS();
-    }
-    int prev = atomic_exchange(&gHumanizeMouse, on);
-    if (prev != on && !on && atomic_load(&gInputMode) == SDInputModeOff) {
-        sdRelayEnqueueResetAll();
-    }
-    sdSyncTapEnableForMode(atomic_load(&gInputMode));
-    sdSavePrefs();
-    sdLog("ui: humanizeMouse=%d", on);
 }
 
 void sdCoreForceLockAndClearMirrors(void) {
