@@ -565,19 +565,25 @@ final class SkyProViewModel: ObservableObject {
     }
 
     func showToast(_ message: String, duration: TimeInterval = 3.5, triggersUpdate: Bool = false) {
-        if toastMessage != message {
+        let wasVisible = !(toastMessage ?? "").isEmpty
+        let changed = (toastMessage != message)
+        if changed {
             toastMessage = message
         }
         if toastTriggersUpdate != triggersUpdate {
             toastTriggersUpdate = triggersUpdate
         }
+        if !wasVisible || changed {
+            onSnapshotUpdated?(self)
+        }
         sdCoreLogMessage("ui: \(message)")
         toastClearTask?.cancel()
         toastClearTask = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(duration * 1_000_000_000))
-            guard !Task.isCancelled else { return }
-            self?.toastMessage = nil
-            self?.toastTriggersUpdate = false
+            guard !Task.isCancelled, let self = self else { return }
+            self.toastMessage = nil
+            self.toastTriggersUpdate = false
+            self.onSnapshotUpdated?(self)
         }
     }
 

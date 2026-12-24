@@ -99,6 +99,10 @@ struct SkyProRootView: View {
                 updateDownloadCard
             }
 
+            if let toast = vm.toastMessage, !toast.isEmpty {
+                toastBanner(message: toast, triggersUpdate: vm.toastTriggersUpdate && vm.availableUpdateVersion != nil && !vm.updateDownloadState.isBusy)
+            }
+
             footerBar
         }
         .padding(.top, 14)
@@ -183,7 +187,7 @@ struct SkyProRootView: View {
                     title: l10n.s("屏幕录制", "Screen Recording"),
                     subtitle: vm.screenRecordingReady
                         ? l10n.s("已就绪", "Ready")
-                        : l10n.s("点右侧授权，可把图标直接拖进列表", "Click Grant, or drag Skypro into the list"),
+                        : l10n.s("点右侧授权，可把图标直接拖进列表", "Click Grant, or drag Skypro in"),
                     ready: vm.screenRecordingReady,
                     buttonTitle: l10n.s("去授权", "Grant"),
                     busy: false,
@@ -198,7 +202,7 @@ struct SkyProRootView: View {
                     title: l10n.s("辅助功能", "Accessibility"),
                     subtitle: vm.accessibilityReady
                         ? l10n.s("已就绪", "Ready")
-                        : l10n.s("点右侧授权，可把图标直接拖进列表", "Click Grant, or drag Skypro into the list"),
+                        : l10n.s("点右侧授权，可把图标直接拖进列表", "Click Grant, or drag Skypro in"),
                     ready: vm.accessibilityReady,
                     buttonTitle: l10n.s("去授权", "Grant"),
                     busy: false,
@@ -643,7 +647,51 @@ struct SkyProRootView: View {
         return String(format: "%.0f KB/s", bps / 1024.0)
     }
 
-    // MARK: - Minimal Footer (Clickable Status/Update + Test + Copy Logs + Menu)
+    // MARK: - Full-Width Non-Truncating Toast Banner
+
+    @ViewBuilder
+    private func toastBanner(message: String, triggersUpdate: Bool) -> some View {
+        let bannerContent = HStack(spacing: 7) {
+            Image(systemName: triggersUpdate ? "arrow.down.circle.fill" : "info.circle.fill")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(triggersUpdate ? SkyTheme.skyBlue : SkyTheme.inkSecondary)
+            Text(message)
+                .font(.system(size: 11.5, weight: triggersUpdate ? .semibold : .medium))
+                .foregroundStyle(triggersUpdate ? SkyTheme.skyBlue : SkyTheme.inkPrimary)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 11)
+        .padding(.vertical, 7.5)
+        .background(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(triggersUpdate
+                      ? SkyTheme.skyBlue.opacity(0.10)
+                      : Color(red: 0.93, green: 0.95, blue: 0.99))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(
+                            triggersUpdate
+                                ? SkyTheme.skyBlue.opacity(0.24)
+                                : SkyTheme.cardBorder,
+                            lineWidth: 0.9
+                        )
+                )
+        )
+        .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+
+        if triggersUpdate {
+            Button(action: { vm.startUpdateDownload() }) {
+                bannerContent
+            }
+            .buttonStyle(.plain)
+        } else {
+            bannerContent
+        }
+    }
+
+    // MARK: - Minimal Footer (Compact Non-Truncating Status + Test + Copy Logs + Menu)
 
     private var footerBar: some View {
         HStack(spacing: 7) {
@@ -795,30 +843,17 @@ struct SkyProRootView: View {
 
     @ViewBuilder
     private var footerLeadingStatus: some View {
-        if let toast = vm.toastMessage, !toast.isEmpty {
-            if vm.toastTriggersUpdate && vm.availableUpdateVersion != nil && !vm.updateDownloadState.isBusy {
-                Button(action: { vm.startUpdateDownload() }) {
-                    Text(toast)
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(SkyTheme.skyBlue)
-                        .lineLimit(1)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-            } else {
-                Text(toast)
-                    .font(.system(size: 11))
-                    .foregroundStyle(SkyTheme.inkSecondary)
-                    .lineLimit(1)
-            }
-        } else if let newVer = vm.availableUpdateVersion {
+        let compactFooter = (!vm.allReady && !vm.screenRecordingReady)
+        if let newVer = vm.availableUpdateVersion {
             switch vm.updateDownloadState {
             case .idle:
                 Button(action: { vm.startUpdateDownload() }) {
-                    HStack(spacing: 4) {
+                    HStack(spacing: 3.5) {
                         Image(systemName: "arrow.down.circle.fill")
-                            .font(.system(size: 11))
-                        Text(l10n.s("下载 v\(newVer)", "Update v\(newVer)"))
+                            .font(.system(size: 10.5))
+                        Text(compactFooter
+                             ? l10n.s("更新", "Update")
+                             : l10n.s("下载 v\(newVer)", "Update v\(newVer)"))
                             .font(.system(size: 11, weight: .semibold))
                             .lineLimit(1)
                             .fixedSize(horizontal: true, vertical: false)
@@ -836,66 +871,75 @@ struct SkyProRootView: View {
                 .fixedSize(horizontal: true, vertical: false)
                 .help(l10n.s("点击内置多线程直接下载 Skypro v\(newVer)", "Click to download Skypro v\(newVer) directly"))
             case .downloading(_, let p):
-                Text(l10n.s("下载中 \(Int((p.fraction * 100.0).rounded()))%", "Downloading \(Int((p.fraction * 100.0).rounded()))%"))
+                Text(compactFooter
+                     ? "\(Int((p.fraction * 100.0).rounded()))%"
+                     : l10n.s("下载中 \(Int((p.fraction * 100.0).rounded()))%", "Downloading \(Int((p.fraction * 100.0).rounded()))%"))
                     .font(.system(size: 11, weight: .medium, design: .monospaced))
                     .foregroundStyle(SkyTheme.skyBlue)
                     .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
             case .verifying:
-                Text(l10n.s("正在校验…", "Verifying…"))
+                Text(l10n.s("校验中", "Verifying"))
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(SkyTheme.indigo)
                     .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
             case .downloaded:
                 Button(action: { vm.installDownloadedUpdate() }) {
                     HStack(spacing: 3.5) {
                         Image(systemName: "checkmark.circle.fill")
                             .font(.system(size: 11))
-                        Text(l10n.s("安装 v\(newVer)", "Install v\(newVer)"))
+                        Text(compactFooter
+                             ? l10n.s("安装", "Install")
+                             : l10n.s("安装 v\(newVer)", "Install v\(newVer)"))
                             .font(.system(size: 11, weight: .semibold))
                             .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
                     }
                     .foregroundStyle(SkyTheme.emerald)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .fixedSize(horizontal: true, vertical: false)
             case .installing:
-                Text(l10n.s("安装中…", "Installing…"))
+                Text(l10n.s("安装中", "Installing"))
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(SkyTheme.emerald)
                     .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
             case .failed:
                 Button(action: { vm.startUpdateDownload() }) {
-                    Text(l10n.s("下载失败 · 点击重试", "Failed · Retry"))
+                    Text(compactFooter ? l10n.s("重试", "Retry") : l10n.s("下载失败 · 重试", "Failed · Retry"))
                         .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(SkyTheme.crimson)
                         .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .fixedSize(horizontal: true, vertical: false)
             }
         } else {
             Text(footerStatusText)
                 .font(.system(size: 11))
                 .foregroundStyle(SkyTheme.inkSecondary)
                 .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
         }
     }
 
     private var footerStatusText: String {
-        if let toast = vm.toastMessage, !toast.isEmpty {
-            return toast
-        }
         if !vm.allReady {
-            return l10n.s("3 项就绪后自动解锁", "3 items required to unlock")
+            return l10n.s("等待授权", "Setup")
         }
         if vm.mirrorEnabled && vm.vhidInputEnabled {
             return l10n.s("运行正常", "Running")
         }
         if vm.mirrorEnabled {
-            return l10n.s("仅镜像运行中", "Mirror Only")
+            return l10n.s("仅镜像", "Mirror Only")
         }
         if vm.vhidInputEnabled {
-            return l10n.s("仅虚拟 HID 运行中", "HID Only")
+            return l10n.s("仅虚拟 HID", "HID Only")
         }
         return l10n.s("已暂停", "Paused")
     }

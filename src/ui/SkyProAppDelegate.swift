@@ -31,6 +31,7 @@ final class SkyProAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
     private var hostingView: NSHostingView<SkyProRootView>?
     private var lastPanelReadyState: Bool?
     private var lastPanelUpdateCardVisible = false
+    private var lastPanelToastVisible = false
     private var panelLayoutPending = false
     private var workspaceObserver: NSObjectProtocol?
     private var statusWinMoveObserver: NSObjectProtocol?
@@ -442,9 +443,12 @@ final class SkyProAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
             self.panelLayoutPending = false
             guard self.mainPanel?.isVisible == true else { return }
             let cardVisible = self.viewModel.updateDownloadState.showsCard
+            let toastVisible = !(self.viewModel.toastMessage ?? "").isEmpty
             let shouldAnimate = (self.lastPanelReadyState != self.viewModel.allReady) ||
-                                (self.lastPanelUpdateCardVisible != cardVisible)
+                                (self.lastPanelUpdateCardVisible != cardVisible) ||
+                                (self.lastPanelToastVisible != toastVisible)
             self.lastPanelUpdateCardVisible = cardVisible
+            self.lastPanelToastVisible = toastVisible
             self.reanchorPanel(animate: shouldAnimate)
         }
     }
